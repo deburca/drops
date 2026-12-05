@@ -38,8 +38,31 @@ final class FilesExportStep implements StepInterface
         $webroot = $context->envConfig->webroot;
         $targetDir = $context->packageBuilder->getFilesDir();
 
+        // Resolve the actual public files path from Drupal's settings.php
+        // rather than guessing from the URI, since sites.php or custom
+        // settings may place files in a non-default directory. This matches
+        // the approach used by FilesImportStep so export/import stay consistent.
+        $statusResult = $context->environment->execute(
+            $context->drushCommand('status --field=files --format=string'),
+        );
+
+        if (!$statusResult->isSuccessful() || trim($statusResult->getOutput()) === '') {
+            return StepResult::failed(
+                'Could not determine public files path from Drupal (drush status --field=files failed)',
+                $log,
+            );
+        }
+
+        $drupalFilesPath = rtrim(trim($statusResult->getOutput()), '/');
+
         foreach ($directories as $dir) {
-            $sourcePath = $webroot . '/sites/' . $context->getSiteDir() . '/' . $dir;
+            if ($dir === 'files') {
+                $sourcePath = $webroot . '/' . $drupalFilesPath;
+            } else {
+                // Other directories resolve relative to the Drupal root plus
+                // the parent directory of the files path.
+                $sourcePath = dirname($webroot . '/' . $drupalFilesPath) . '/' . $dir;
+            }
             $destPath = $targetDir . '/' . $dir;
 
             $result = $this->exportDirectory($context, $sourcePath, $destPath, $excludes);
